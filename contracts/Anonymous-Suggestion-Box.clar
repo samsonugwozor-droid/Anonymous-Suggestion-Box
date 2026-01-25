@@ -7,6 +7,7 @@
 (define-constant err-suggestion-closed (err u105))
 (define-constant err-invalid-category (err u106))
 (define-constant err-empty-content (err u107))
+(define-constant err-invalid-priority (err u108))
 
 (define-constant status-pending u0)
 (define-constant status-under-review u1)
@@ -20,6 +21,11 @@
 (define-constant category-improvement u3)
 (define-constant category-other u4)
 
+(define-constant priority-low u0)
+(define-constant priority-medium u1)
+(define-constant priority-high u2)
+(define-constant priority-critical u3)
+
 (define-data-var suggestion-counter uint u0)
 (define-data-var total-suggestions uint u0)
 (define-data-var moderator-count uint u0)
@@ -30,6 +36,7 @@
     content: (string-utf8 500),
     category: uint,
     status: uint,
+    priority: uint,
     upvotes: uint,
     downvotes: uint,
     submitted-at: uint,
@@ -69,6 +76,10 @@
   (and (>= status status-pending) (<= status status-implemented))
 )
 
+(define-private (is-valid-priority (priority uint))
+  (and (>= priority priority-low) (<= priority priority-critical))
+)
+
 (define-private (update-user-stats (user principal) (field (string-ascii 20)))
   (let
     (
@@ -106,6 +117,7 @@
       content: content,
       category: category,
       status: status-pending,
+      priority: priority-low,
       upvotes: u0,
       downvotes: u0,
       submitted-at: stacks-block-height,
@@ -169,6 +181,23 @@
     (map-set suggestions suggestion-id
       (merge suggestion {
         is-active: false,
+        updated-at: stacks-block-height
+      })
+    )
+    (ok true)
+  )
+)
+
+(define-public (set-suggestion-priority (suggestion-id uint) (new-priority uint))
+  (let
+    (
+      (suggestion (unwrap! (map-get? suggestions suggestion-id) err-not-found))
+    )
+    (asserts! (or (is-eq tx-sender contract-owner) (is-moderator tx-sender)) err-unauthorized)
+    (asserts! (is-valid-priority new-priority) err-invalid-priority)
+    (map-set suggestions suggestion-id
+      (merge suggestion {
+        priority: new-priority,
         updated-at: stacks-block-height
       })
     )
@@ -254,4 +283,11 @@
 
 (define-read-only (get-contract-owner)
   (ok contract-owner)
+)
+
+(define-read-only (get-suggestion-priority (suggestion-id uint))
+  (match (map-get? suggestions suggestion-id)
+    suggestion (ok (get priority suggestion))
+    err-not-found
+  )
 )
